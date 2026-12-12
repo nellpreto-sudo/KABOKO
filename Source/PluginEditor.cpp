@@ -27,8 +27,13 @@ juce::String spaced (const juce::String& s)
     juce::String out;
     for (int i = 0; i < s.length(); ++i)
     {
+        if (s[i] == ' ')
+        {
+            out << "  ";
+            continue;
+        }
         out << s.substring (i, i + 1);
-        if (i + 1 < s.length() && s[i] != ' ' && s[i + 1] != ' ')
+        if (i + 1 < s.length() && s[i + 1] != ' ')
             out << juce::String::fromUTF8 ("\xE2\x80\x89"); // thin space
     }
     return out;
@@ -548,10 +553,10 @@ void KabokoAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText (kui::spaced ("KABOKO"), juce::Rectangle<float> (76.0f, 32.0f, 130.0f, 32.0f), juce::Justification::centredLeft);
 
     g.setColour (kui::green.withAlpha (0.8f));
-    g.drawRoundedRectangle (176.0f, 37.0f, 66.0f, 22.0f, 3.0f, 1.2f);
+    g.drawRoundedRectangle (216.0f, 37.0f, 66.0f, 22.0f, 3.0f, 1.2f);
     g.setColour (kui::green);
     g.setFont (fnt (11.0f, juce::Font::bold));
-    g.drawText (kui::spaced ("MIXBUS"), juce::Rectangle<float> (176.0f, 37.0f, 66.0f, 22.0f), juce::Justification::centred);
+    g.drawText (kui::spaced ("MIXBUS"), juce::Rectangle<float> (216.0f, 37.0f, 66.0f, 22.0f), juce::Justification::centred);
 
     // preset box
     const juce::Rectangle<float> pb (368.0f, 33.0f, 286.0f, 30.0f);
