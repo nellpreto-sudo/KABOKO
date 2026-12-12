@@ -291,12 +291,18 @@ void LevelMeter::paint (juce::Graphics& g)
         const float p0 = top + kui::dbToFrac (pHi) * innerH, p1 = top + kui::dbToFrac (pLo) * innerH;
         g.setColour (kui::green.withAlpha (0.14f));
         g.fillRect (box.getX() + 2.0f, p0, box.getWidth() - 4.0f, p1 - p0);
-        const float ym = 0.5f * (p0 + p1);
-        juce::Path tri;
-        tri.addTriangle (box.getX() + 1.0f, ym - 3.5f, box.getX() + 1.0f, ym + 3.5f, box.getX() + 6.0f, ym);
-        tri.addTriangle (box.getRight() - 1.0f, ym - 3.5f, box.getRight() - 1.0f, ym + 3.5f, box.getRight() - 6.0f, ym);
-        g.setColour (kui::green);
-        g.fillPath (tri);
+        // green target brackets [ ] around the peak zone and the RMS zone
+        const auto bracket = [&] (float ya, float yb)
+        {
+            const float xa = box.getX() + 1.5f, xb = box.getRight() - 1.5f, c = 4.0f;
+            juce::Path br;
+            br.startNewSubPath (xa + c, ya); br.lineTo (xa, ya); br.lineTo (xa, yb); br.lineTo (xa + c, yb);
+            br.startNewSubPath (xb - c, ya); br.lineTo (xb, ya); br.lineTo (xb, yb); br.lineTo (xb - c, yb);
+            g.setColour (kui::green);
+            g.strokePath (br, juce::PathStrokeType (1.4f));
+        };
+        bracket (p0, p1);
+        bracket (y0, y1);
     }
 
     // segments
