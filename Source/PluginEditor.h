@@ -103,7 +103,15 @@ class GrMeter : public juce::Component
 {
 public:
     void setValues (float lo, float mi, float hi);
-    float getMaxGr() const noexcept { return juce::jmax (ds[0], juce::jmax (ds[1], ds[2])); }
+    // Fixed target windows (dB of gain reduction) per band, index 0 = low, 1 = mid, 2 = high.
+    static float targetLo (int band) noexcept { static const float t[3] = { 1.0f, 2.5f, 0.2f }; return t[band]; }
+    static float targetHi (int band) noexcept { static const float t[3] = { 2.5f, 4.0f, 1.2f }; return t[band]; }
+    bool allInTarget() const noexcept
+    {
+        for (int b = 0; b < 3; ++b)
+            if (ds[b] < targetLo (b) || ds[b] > targetHi (b)) return false;
+        return true;
+    }
     void paint (juce::Graphics&) override;
 private:
     float v[3] = { 0, 0, 0 };     // raw

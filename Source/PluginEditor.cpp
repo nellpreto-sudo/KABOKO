@@ -353,49 +353,50 @@ void GrMeter::paint (juce::Graphics& g)
     g.setColour (kui::line);
     g.drawRoundedRectangle (r, 9.0f, 1.0f);
 
+    // God-style rows: HIGH / MID / LOW from top to bottom, GR grows from right (0 dB) to left (-6 dB).
+    static const int bandOfRow[3] = { 2, 1, 0 };
     static const char* names[3] = { "LOW", "MID", "HIGH" };
-    const float top = 27.0f, barH = 50.0f;
-    const float lo = 1.0f, hi = 3.0f;                       // target window, dB of gain reduction
-    for (int b = 0; b < 3; ++b)
+    const float x0 = 82.0f, pxPerDb = 7.5f;                 // 0 dB at x = 82, 6 dB at x = 37
+    for (int row = 0; row < 3; ++row)
     {
-        const float cx = 23.0f + 36.0f * (float) b;
+        const int b = bandOfRow[row];
+        const float cy = 22.0f + 30.0f * (float) row;
+
         g.setColour (b == 2 ? kui::text : kui::blueLbl);
-        g.setFont (fnt (9.5f, juce::Font::bold));
-        g.drawText (kui::spaced (names[b]), juce::Rectangle<float> (cx - 18.0f, 8.0f, 36.0f, 14.0f), juce::Justification::centred);
+        g.setFont (fnt (9.0f, juce::Font::bold));
+        g.drawText (kui::spaced (names[b]), juce::Rectangle<float> (6.0f, cy - 7.0f, 36.0f, 14.0f), juce::Justification::centredLeft);
 
-        // faint scale ticks every dB
+        // track + ticks every dB
         g.setColour (kui::segOff);
+        g.fillRect (x0 - 6.0f * pxPerDb, cy - 0.5f, 6.0f * pxPerDb, 1.0f);
         for (int k = 0; k <= 6; ++k)
-            g.fillRect (cx - 6.0f, top + (float) k / 6.0f * barH - 0.4f, 12.0f, 0.8f);
-        g.fillRect (cx - 0.5f, top, 1.0f, barH);
+            g.fillRect (x0 - (float) k * pxPerDb - 0.4f, cy - 3.0f, 0.8f, 6.0f);
 
-        // target bracket [ ]
-        const float y0 = top + lo / 6.0f * barH - 2.0f, y1 = top + hi / 6.0f * barH + 2.0f;
-        const float x0 = cx - 9.0f, x1 = cx + 9.0f, c = 3.5f;
+        // fixed target bracket [ ]
+        const float bx0 = x0 - targetHi (b) * pxPerDb, bx1 = x0 - targetLo (b) * pxPerDb;
+        const float by0 = cy - 8.0f, by1 = cy + 8.0f, c = 3.5f;
         juce::Path br;
-        br.startNewSubPath (x0 + c, y0); br.lineTo (x0, y0); br.lineTo (x0, y0 + c);
-        br.startNewSubPath (x0, y1 - c); br.lineTo (x0, y1); br.lineTo (x0 + c, y1);
-        br.startNewSubPath (x1 - c, y0); br.lineTo (x1, y0); br.lineTo (x1, y0 + c);
-        br.startNewSubPath (x1, y1 - c); br.lineTo (x1, y1); br.lineTo (x1 - c, y1);
+        br.startNewSubPath (bx0 + c, by0); br.lineTo (bx0, by0); br.lineTo (bx0, by1); br.lineTo (bx0 + c, by1);
+        br.startNewSubPath (bx1 - c, by0); br.lineTo (bx1, by0); br.lineTo (bx1, by1); br.lineTo (bx1 - c, by1);
         g.setColour (kui::green);
         g.strokePath (br, juce::PathStrokeType (1.4f));
 
-        // soft trail from the top to the marker, then the white marker line
+        // soft trail from 0 dB to the marker, then the white marker
         const float gr = ds[b];
-        const float ym = top + gr / 6.0f * barH;
-        const bool inZone = gr >= lo && gr <= hi;
+        const float xm = x0 - gr * pxPerDb;
+        const bool inZone = gr >= targetLo (b) && gr <= targetHi (b);
         if (gr > 0.05f)
         {
             g.setColour (kui::segMuted.withAlpha (0.35f));
-            g.fillRect (cx - 1.5f, top, 3.0f, ym - top);
+            g.fillRect (xm, cy - 1.5f, x0 - xm, 3.0f);
         }
-        g.setColour (inZone ? kui::green : juce::Colours::white.withAlpha (0.9f));
-        g.fillRoundedRectangle (cx - 7.0f, ym - 1.0f, 14.0f, 2.0f, 1.0f);
+        g.setColour (inZone ? kui::green : juce::Colours::white.withAlpha (0.92f));
+        g.fillRoundedRectangle (xm - 1.0f, cy - 6.0f, 2.0f, 12.0f, 1.0f);
 
         g.setColour (kui::green);
         g.setFont (fnt (10.0f, juce::Font::bold));
         g.drawText (disp[b] < 0.05f ? juce::String ("0.0") : "-" + juce::String (disp[b], 1),
-                    juce::Rectangle<float> (cx - 18.0f, 84.0f, 36.0f, 14.0f), juce::Justification::centred);
+                    juce::Rectangle<float> (x0 + 5.0f, cy - 7.0f, 27.0f, 14.0f), juce::Justification::centredRight);
     }
 }
 
@@ -548,10 +549,10 @@ void KabokoAudioProcessorEditor::timerCallback()
     if (now - lastSweetMs > 350.0)
     {
         lastSweetMs = now;
-        const float rms = inMeter.getRmsDb(), pk = inMeter.getPeakHoldDb(), gr = grMeter.getMaxGr();
+        const float rms = inMeter.getRmsDb(), pk = inMeter.getPeakHoldDb();
         sweetRms = rms >= -18.0f && rms <= -14.0f;
         sweetPeak = pk >= -9.0f && pk <= -5.0f;
-        sweetGr = gr >= 1.0f && gr <= 3.0f;
+        sweetGr = grMeter.allInTarget();
         limGrDisp = limGrDb;
     }
     repaint();
@@ -668,7 +669,7 @@ void KabokoAudioProcessorEditor::paint (juce::Graphics& g)
         struct Item { const char* txt; bool ok; float x, w; };
         const Item items[3] = { { "IN RMS -18..-14 dB", sweetRms, 480.0f, 128.0f },
                                 { "PEAK -9..-5 dB",     sweetPeak, 616.0f, 100.0f },
-                                { "GR 1..3 dB",         sweetGr,   724.0f, 80.0f } };
+                                { "GR ON TARGET",       sweetGr,   724.0f, 96.0f } };
         g.setFont (fnt (10.0f, juce::Font::bold));
         for (const auto& it : items)
         {
