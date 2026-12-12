@@ -306,7 +306,7 @@ void KabokoAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // ---- limiter (drive + look-ahead)
     const bool limOn = pLimOn->load() > 0.5f;
-    const float dg = limOn ? juce::Decibels::decibelsToGain (pLimDrive->load()) : 1.0f;
+    const float dg = juce::Decibels::decibelsToGain (pLimDrive->load()); // drive stays on even when the brickwall is off
     main.applyGainRamp (0, n, lastDrive, dg);
     lastDrive = dg;
     limiter.process (L, R, n, kCeiling, limOn);
