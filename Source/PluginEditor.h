@@ -87,23 +87,29 @@ public:
     LevelMeter (const juce::String& t, float rmsLo, float rmsHi, float pkLo, float pkHi, bool labelsOnRight);
     void setLevels (float pkL, float pkR, float rmsL, float rmsR);
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override { holdL = holdR = -100.0f; }
+    void mouseDown (const juce::MouseEvent&) override { holdL = holdR = dispL = dispR = -100.0f; }
+    float getRmsDb() const noexcept { return juce::jmax (rmsDbL, rmsDbR); }
+    float getPeakHoldDb() const noexcept { return juce::jmax (holdL, holdR); }
 private:
     juce::String title;
     float rLo, rHi, pLo, pHi;
     bool labelsRight;
     float pkDbL = -100.f, pkDbR = -100.f, rmsDbL = -100.f, rmsDbR = -100.f;
-    float holdL = -100.f, holdR = -100.f;
-    double holdTimeL = 0.0, holdTimeR = 0.0;
+    float holdL = -100.f, holdR = -100.f, dispL = -100.f, dispR = -100.f;
+    double holdTimeL = 0.0, holdTimeR = 0.0, lastNumMs = 0.0;
 };
 
 class GrMeter : public juce::Component
 {
 public:
-    void setValues (float lo, float mi, float hi) { v[0] = lo; v[1] = mi; v[2] = hi; repaint(); }
+    void setValues (float lo, float mi, float hi);
+    float getMaxGr() const noexcept { return juce::jmax (ds[0], juce::jmax (ds[1], ds[2])); }
     void paint (juce::Graphics&) override;
 private:
-    float v[3] = { 0, 0, 0 };
+    float v[3] = { 0, 0, 0 };     // raw
+    float ds[3] = { 0, 0, 0 };    // smoothed, drives the marker
+    float disp[3] = { 0, 0, 0 };  // slow, drives the numbers
+    double lastNumMs = 0.0;
 };
 
 //==============================================================================
@@ -146,7 +152,9 @@ private:
 
     std::unique_ptr<BtnAtt> aLink, aChar, aTone, aLim, aAuto, aMb, aSc;
     std::vector<juce::Point<float>> stars;
-    float limGrDb = 0.0f;
+    float limGrDb = 0.0f, limGrDisp = 0.0f;
+    bool sweetRms = false, sweetPeak = false, sweetGr = false;
+    double lastSweetMs = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KabokoAudioProcessorEditor)
 };

@@ -245,6 +245,7 @@ void LevelMeter::setLevels (float pkL, float pkR, float rmsL, float rmsR)
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (pkDbL > holdL || now - holdTimeL > 2500.0) { holdL = pkDbL; holdTimeL = now; }
     if (pkDbR > holdR || now - holdTimeR > 2500.0) { holdR = pkDbR; holdTimeR = now; }
+    if (now - lastNumMs > 350.0) { dispL = holdL; dispR = holdR; lastNumMs = now; }   // numbers update slowly
     repaint();
 }
 
@@ -258,8 +259,8 @@ void LevelMeter::paint (juce::Graphics& g)
 
     g.setColour (kui::green);
     g.setFont (fnt (10.0f, juce::Font::bold));
-    g.drawText (fmtDb (holdL), juce::Rectangle<float> (0.0f, 20.0f, 45.0f, 14.0f), juce::Justification::centred);
-    g.drawText (fmtDb (holdR), juce::Rectangle<float> (45.0f, 20.0f, 45.0f, 14.0f), juce::Justification::centred);
+    g.drawText (fmtDb (dispL), juce::Rectangle<float> (0.0f, 20.0f, 45.0f, 14.0f), juce::Justification::centred);
+    g.drawText (fmtDb (dispR), juce::Rectangle<float> (45.0f, 20.0f, 45.0f, 14.0f), juce::Justification::centred);
 
     const juce::Rectangle<float> box (labelsRight ? 0.0f : 37.0f, 38.0f, 53.0f, 230.0f);
     g.setColour (juce::Colour (0xff0a1014));
@@ -328,6 +329,21 @@ void LevelMeter::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+void GrMeter::setValues (float lo, float mi, float hi)
+{
+    v[0] = lo; v[1] = mi; v[2] = hi;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const bool slow = now - lastNumMs > 350.0;
+    for (int b = 0; b < 3; ++b)
+    {
+        const float target = juce::jlimit (0.0f, 6.0f, v[b]);
+        ds[b] += (target - ds[b]) * (target > ds[b] ? 0.25f : 0.08f);   // smooth marker
+        if (slow) disp[b] = ds[b];
+    }
+    if (slow) lastNumMs = now;
+    repaint();
+}
+
 void GrMeter::paint (juce::Graphics& g)
 {
     g.addTransform (juce::AffineTransform::scale ((float) getWidth() / 118.0f, (float) getHeight() / 106.0f));
@@ -338,8 +354,8 @@ void GrMeter::paint (juce::Graphics& g)
     g.drawRoundedRectangle (r, 9.0f, 1.0f);
 
     static const char* names[3] = { "LOW", "MID", "HIGH" };
-    const int NSEG = 12;               // 12 x 0.5 dB = 6 dB scale
-    const float top = 27.0f, barH = 50.0f, segH = barH / (float) NSEG;
+    const float top = 27.0f, barH = 50.0f;
+    const float lo = 1.0f, hi = 3.0f;                       // target window, dB of gain reduction
     for (int b = 0; b < 3; ++b)
     {
         const float cx = 23.0f + 36.0f * (float) b;
@@ -347,22 +363,38 @@ void GrMeter::paint (juce::Graphics& g)
         g.setFont (fnt (9.5f, juce::Font::bold));
         g.drawText (kui::spaced (names[b]), juce::Rectangle<float> (cx - 18.0f, 8.0f, 36.0f, 14.0f), juce::Justification::centred);
 
-        // target zone 1.5 .. 3 dB
-        g.setColour (kui::green.withAlpha (0.5f));
-        g.drawRoundedRectangle (cx - 9.0f, top + 1.5f / 6.0f * barH - 1.0f, 18.0f, 1.5f / 6.0f * barH + 2.0f, 2.0f, 1.0f);
+        // faint scale ticks every dB
+        g.setColour (kui::segOff);
+        for (int k = 0; k <= 6; ++k)
+            g.fillRect (cx - 6.0f, top + (float) k / 6.0f * barH - 0.4f, 12.0f, 0.8f);
+        g.fillRect (cx - 0.5f, top, 1.0f, barH);
 
-        const float gr = juce::jlimit (0.0f, 6.0f, v[b]);
-        for (int k = 0; k < NSEG; ++k)
+        // target bracket [ ]
+        const float y0 = top + lo / 6.0f * barH - 2.0f, y1 = top + hi / 6.0f * barH + 2.0f;
+        const float x0 = cx - 9.0f, x1 = cx + 9.0f, c = 3.5f;
+        juce::Path br;
+        br.startNewSubPath (x0 + c, y0); br.lineTo (x0, y0); br.lineTo (x0, y0 + c);
+        br.startNewSubPath (x0, y1 - c); br.lineTo (x0, y1); br.lineTo (x0 + c, y1);
+        br.startNewSubPath (x1 - c, y0); br.lineTo (x1, y0); br.lineTo (x1, y0 + c);
+        br.startNewSubPath (x1, y1 - c); br.lineTo (x1, y1); br.lineTo (x1 - c, y1);
+        g.setColour (kui::green);
+        g.strokePath (br, juce::PathStrokeType (1.4f));
+
+        // soft trail from the top to the marker, then the white marker line
+        const float gr = ds[b];
+        const float ym = top + gr / 6.0f * barH;
+        const bool inZone = gr >= lo && gr <= hi;
+        if (gr > 0.05f)
         {
-            const float segDb = ((float) k + 0.5f) * 0.5f;
-            const bool lit = segDb <= gr + 0.01f && gr > 0.05f;
-            const bool inZone = segDb >= 1.5f && segDb <= 3.0f;
-            g.setColour (lit ? (inZone ? kui::green : kui::segMuted) : kui::segOff);
-            g.fillRoundedRectangle (cx - 6.0f, top + (float) k * segH + 0.6f, 12.0f, segH - 1.2f, 1.2f);
+            g.setColour (kui::segMuted.withAlpha (0.35f));
+            g.fillRect (cx - 1.5f, top, 3.0f, ym - top);
         }
+        g.setColour (inZone ? kui::green : juce::Colours::white.withAlpha (0.9f));
+        g.fillRoundedRectangle (cx - 7.0f, ym - 1.0f, 14.0f, 2.0f, 1.0f);
+
         g.setColour (kui::green);
         g.setFont (fnt (10.0f, juce::Font::bold));
-        g.drawText (gr < 0.05f ? juce::String ("0.0") : "-" + juce::String (gr, 1),
+        g.drawText (disp[b] < 0.05f ? juce::String ("0.0") : "-" + juce::String (disp[b], 1),
                     juce::Rectangle<float> (cx - 18.0f, 84.0f, 36.0f, 14.0f), juce::Justification::centred);
     }
 }
@@ -379,7 +411,7 @@ KabokoAudioProcessorEditor::KabokoAudioProcessorEditor (KabokoAudioProcessor& p)
       limK (p.apvts, "limDrive", "LIMITER", "dB", false, false),
       amountK (p.apvts, "amount", "AMOUNT", "%", false, true),
       inMeter ("INPUT", -18.0f, -14.0f, -9.0f, -5.0f, true),
-      outMeter ("OUTPUT", -14.0f, -9.0f, -3.0f, -0.3f, false)
+      outMeter ("OUTPUT", -14.0f, -9.0f, -5.0f, -2.0f, false)
 {
     setSize (1046, 620);
     setResizable (true, true);
@@ -512,6 +544,16 @@ void KabokoAudioProcessorEditor::timerCallback()
     abSwitch.setSlot (proc.getSlot());
 
     limGrDb = m.limGr;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastSweetMs > 350.0)
+    {
+        lastSweetMs = now;
+        const float rms = inMeter.getRmsDb(), pk = inMeter.getPeakHoldDb(), gr = grMeter.getMaxGr();
+        sweetRms = rms >= -18.0f && rms <= -14.0f;
+        sweetPeak = pk >= -9.0f && pk <= -5.0f;
+        sweetGr = gr >= 1.0f && gr <= 3.0f;
+        limGrDisp = limGrDb;
+    }
     repaint();
 }
 
@@ -622,14 +664,26 @@ void KabokoAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (kui::dim);
     g.setFont (fnt (10.0f, juce::Font::bold));
     g.drawText (kui::spaced ("SWEET SPOT"), juce::Rectangle<float> (380.0f, 556.0f, 110.0f, 26.0f), juce::Justification::centredLeft);
-    g.setColour (kui::text);
-    g.setFont (fnt (10.0f));
-    g.drawText ("IN RMS -18..-14 dB  |  PEAK -9..-5 dB  |  GR 1.5..3 dB",
-                juce::Rectangle<float> (480.0f, 556.0f, 360.0f, 26.0f), juce::Justification::centredLeft);
+    {
+        struct Item { const char* txt; bool ok; float x, w; };
+        const Item items[3] = { { "IN RMS -18..-14 dB", sweetRms, 480.0f, 128.0f },
+                                { "PEAK -9..-5 dB",     sweetPeak, 616.0f, 100.0f },
+                                { "GR 1..3 dB",         sweetGr,   724.0f, 80.0f } };
+        g.setFont (fnt (10.0f, juce::Font::bold));
+        for (const auto& it : items)
+        {
+            const juce::Rectangle<float> rr (it.x, 561.0f, it.w, 16.0f);
+            g.setColour (it.ok ? kui::green.withAlpha (0.18f) : juce::Colours::transparentBlack);
+            g.fillRoundedRectangle (rr, 8.0f);
+            g.setColour (it.ok ? kui::green : kui::dim);
+            g.drawRoundedRectangle (rr, 8.0f, 1.0f);
+            g.drawText (it.txt, rr, juce::Justification::centred);
+        }
+    }
     g.setColour (kui::dim);
     g.setFont (fnt (10.0f, juce::Font::bold));
     g.drawText (kui::spaced ("LIM GR"), juce::Rectangle<float> (850.0f, 556.0f, 70.0f, 26.0f), juce::Justification::centredRight);
     g.setColour (kui::green);
-    g.drawText ((limGrDb < 0.05f ? juce::String ("0.0") : "-" + juce::String (limGrDb, 1)) + " dB",
+    g.drawText ((limGrDisp < 0.05f ? juce::String ("0.0") : "-" + juce::String (limGrDisp, 1)) + " dB",
                 juce::Rectangle<float> (924.0f, 556.0f, 70.0f, 26.0f), juce::Justification::centredLeft);
 }
