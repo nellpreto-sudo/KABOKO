@@ -8,13 +8,13 @@ Os valores são decisões de design, a calibrar por ouvido e por medição.
 
 ```
 IN -> Input gain (±12 dB) + Peak/RMS
-   -> Tilt fixo (bell +1.5a dB @650 Hz Q0.5, -0.8a dB @6 kHz, high shelf +1.0a dB @12 kHz)
-   -> Core / Amount: saturação paralela (<100 Hz e >10 kHz, LR4), tanh assimétrico, OS 1x/2x/4x
-   -> Widener M/S (lado > 400 Hz x (1 + 0.25a); lado < 400 Hz para mono)
-   -> Multibanda 3 bandas (LR4 @200 Hz e @2.5 kHz), SC INT/EXT, zona alvo de GR 1.5..3 dB
-   -> Tone EQ pós-harmónicos (low shelf 150 Hz, bell 650 Hz, high shelf 10 kHz, ±6 dB)
-   -> Limiter look-ahead 1.5 ms (Drive 0..12 dB, release 10..250 ms conforme o fator de crista, deteção de pico intersample)
-   -> Auto-gain (RMS in/out) + Output gain (±12 dB) + Peak/RMS
+   -> EQ fixo: +1.5 dB low shelf 60 Hz, +1 dB bell largo 2.5 kHz, +1.5 dB high shelf 12 kHz
+   -> Tone EQ do utilizador (Low/Mid/High, 0 dB = neutro)
+   -> Crossover LR4 120 Hz / 3.5 kHz -> 3 compressores suaves 2:1 (Amount 100%), attack 15 ms, release 100 ms, SC INT/EXT
+   -> Waveshaper assimétrico suave (harmónicos pares/ímpares, só a parte não-linear, passa-baixo 6 kHz), OS 1x/2x/4x
+   -> Widener M/S: lado acima de 300 Hz +15% x Amount
+   -> Limiter look-ahead brickwall, teto -0.1 dBFS (Drive 0..12 dB)
+   -> Auto-gain + Output (±12 dB) + Peak/RMS
 ```
 
 `a` = Amount / 100 (0 a 2).

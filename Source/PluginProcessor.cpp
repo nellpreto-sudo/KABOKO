@@ -4,7 +4,7 @@
 
 namespace
 {
-constexpr float kCeiling = 0.96605f; // -0.3 dBFS
+constexpr float kCeiling = 0.98855f; // -0.1 dBFS
 
 using Apvts = juce::AudioProcessorValueTreeState;
 
@@ -38,7 +38,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KabokoAudioProcessor::create
     layout.add (f ("mid",      "Mid",        -6.f,   6.f, 0.1f,  0.f));
     layout.add (f ("high",     "High",       -6.f,   6.f, 0.1f,  0.f));
     layout.add (b ("toneOn",   "Tone EQ",    true));
-    layout.add (f ("character","Character",  -6.f,   6.f, 0.1f,  2.f));
+    layout.add (f ("character","Character",  -6.f,   6.f, 0.1f,  0.f));
     layout.add (b ("charOn",   "Character On", true));
     layout.add (f ("limDrive", "Limiter",     0.f,  12.f, 0.1f,  2.5f));
     layout.add (b ("limOn",    "Limiter On", true));
@@ -106,7 +106,7 @@ void KabokoAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
 
     mb.prepare (sr);
     limiter.prepare (sr);
-    sideHp[0].set (kaboko::makeHighpass (sr, 400.0, 0.70710678118));
+    sideHp[0].set (kaboko::makeHighpass (sr, 300.0, 0.70710678118));
     sideHp[0].reset();
     for (auto& c : tilt) for (auto& bq : c) bq.reset();
     for (auto& c : tone) for (auto& bq : c) bq.reset();
@@ -155,9 +155,10 @@ void KabokoAudioProcessor::updateTilt (float a)
 {
     for (auto& c : tilt)
     {
-        c[0].set (kaboko::makePeak (sr, 650.0, 0.5, 1.5 * a));
-        c[1].set (kaboko::makePeak (sr, 6000.0, 0.5, -0.8 * a));
-        c[2].set (kaboko::makeHighShelf (sr, 12000.0, 0.7071, 1.0 * a));
+        // fixed curve: +1.5 dB low shelf 60 Hz, +1 dB wide bell 2.5 kHz, +1.5 dB high shelf 12 kHz
+        c[0].set (kaboko::makeLowShelf (sr, 60.0, 0.7071, 1.5 * a));
+        c[1].set (kaboko::makePeak (sr, 2500.0, 0.4, 1.0 * a));
+        c[2].set (kaboko::makeHighShelf (sr, 12000.0, 0.7071, 1.5 * a));
     }
     lastTiltA = a;
 }
@@ -230,24 +231,38 @@ void KabokoAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     measure (L, R, n, inLevel, msCoef300, peakDecay, mInPeakL, mInPeakR, mInRmsL, mInRmsR);
     accumMs (L, R, n, autoInMs, 1.0 - std::exp (-1.0 / (0.4 * sr)));
 
-    // ---- tilt (fixed, scaled by Amount)
-    if (std::abs (a - lastTiltA) > 1.0e-4f)
-        updateTilt (a);
-    if (a > 1.0e-4f)
+    // ---- 2) fixed EQ curve (always on)
+    if (lastTiltA < 0.0f)
+        updateTilt (1.0f);
+    for (int i = 0; i < n; ++i)
     {
+        double l = L[i], r = R[i];
+        for (int k = 0; k < 3; ++k) { l = tilt[0][(size_t) k].process (l); r = tilt[1][(size_t) k].process (r); }
+        L[i] = (float) l; R[i] = (float) r;
+    }
+
+    // ---- user tone EQ (Low / Mid / High, 0 dB = neutral)
+    if (pToneOn->load() > 0.5f)
+    {
+        const float lo = pLow->load(), mi = pMid->load(), hi = pHigh->load();
+        if (lo != lastLow || mi != lastMid || hi != lastHigh)
+            updateTone (lo, mi, hi);
         for (int i = 0; i < n; ++i)
         {
             double l = L[i], r = R[i];
-            for (int k = 0; k < 3; ++k) { l = tilt[0][(size_t) k].process (l); r = tilt[1][(size_t) k].process (r); }
+            for (int k = 0; k < 3; ++k) { l = tone[0][(size_t) k].process (l); r = tone[1][(size_t) k].process (r); }
             L[i] = (float) l; R[i] = (float) r;
         }
     }
 
-    // ---- harmonic core: parallel saturation, inside the oversampler
+    // ---- 3) 3-band LR4 (120 Hz / 3.5 kHz) glue compression, 2:1, 15 ms / 100 ms, scaled by Amount
+    mb.process (L, R, scL, scR, n, pLink->load() > 0.5f, pMbOn->load() > 0.5f, a);
+
+    // ---- 4) asymmetric soft waveshaper (parallel, inside the oversampler)
     const bool charOn = pCharOn->load() > 0.5f;
     const bool satOn = charOn && a > 1.0e-4f;
     const float modeScale = mode == 0 ? 0.6f : (mode == 2 ? 1.5f : 1.0f);
-    const float drive = 1.0f + 2.5f * a * modeScale;
+    const float drive = 1.0f + 1.5f * a * modeScale;
     const float wet = juce::jmin (1.5f, 0.5f * a * juce::Decibels::decibelsToGain (pChar->load()));
 
     updateOversampling (juce::jlimit (0, 2, (int) pOs->load()));
@@ -275,35 +290,17 @@ void KabokoAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         oversamplers[(size_t) osIndex]->processSamplesDown (block);
     }
 
-    // ---- widener: M/S, side above 400 Hz widened, side below 400 Hz folded to mono as Amount rises
+    // ---- 5) Mid/Side widener: side above 300 Hz widened by 15% x Amount, below 300 Hz untouched
     {
-        const float lowK = 1.0f - juce::jmin (a, 1.0f);
-        const float highK = 1.0f + 0.25f * a;
+        const float k = 0.15f * a;
         for (int i = 0; i < n; ++i)
         {
             const float m = 0.5f * (L[i] + R[i]);
             const float s = 0.5f * (L[i] - R[i]);
             const float hp = (float) sideHp[0].process (s);
-            const float so = (s - hp) * lowK + hp * highK;
+            const float so = s + hp * k;
             L[i] = m + so;
             R[i] = m - so;
-        }
-    }
-
-    // ---- multiband glue
-    mb.process (L, R, scL, scR, n, pLink->load() > 0.5f, pMbOn->load() > 0.5f, a);
-
-    // ---- tone EQ (post-harmonic)
-    if (pToneOn->load() > 0.5f)
-    {
-        const float lo = pLow->load(), mi = pMid->load(), hi = pHigh->load();
-        if (lo != lastLow || mi != lastMid || hi != lastHigh)
-            updateTone (lo, mi, hi);
-        for (int i = 0; i < n; ++i)
-        {
-            double l = L[i], r = R[i];
-            for (int k = 0; k < 3; ++k) { l = tone[0][(size_t) k].process (l); r = tone[1][(size_t) k].process (r); }
-            L[i] = (float) l; R[i] = (float) r;
         }
     }
 

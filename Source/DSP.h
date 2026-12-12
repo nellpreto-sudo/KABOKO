@@ -136,10 +136,11 @@ struct Crossover3
     }
 };
 
-// ---------------------------------------------------------------- parallel saturation
-// Harmonics generated only from the sub (<100 Hz) and air (>10 kHz) bands.
-// y = tanh(d (x + b)) - tanh(d b), normalised to unit small-signal gain.
-// Only the NON-LINEAR part (y - x) is added back, scaled by 'wet'.
+// ---------------------------------------------------------------- asymmetric waveshaper
+// y = tanh(d (x + b)) - tanh(d b), normalised to unit small-signal gain (b = 0.1 gives
+// even + odd harmonics). Only the NON-LINEAR part (y - x) is added back, scaled by 'wet',
+// and that part is low-passed (LR4 @ 6 kHz) so the harmonics add warmth and density
+// without adding brightness / air.
 class Saturator
 {
 public:
@@ -147,8 +148,7 @@ public:
     {
         for (auto& c : ch)
         {
-            c.low.prepare (fs, 100.0);
-            c.high.prepare (fs, 10000.0);
+            c.lp.prepare (fs, 6000.0);
             c.reset();
         }
         dcR = 1.0 - (2.0 * kPi * 5.0 / fs);
@@ -168,14 +168,11 @@ public:
             for (int i = 0; i < n; ++i)
             {
                 const double in = x[i];
-                const double lo = c.low.processLow (in);
-                const double hi = c.high.processHigh (in);
-                const double fl = (std::tanh (d * (lo + b)) - tb) * norm;
-                const double fh = (std::tanh (d * (hi + b)) - tb) * norm;
-                double w = (fl - lo) + (fh - hi);
-                const double y = w - c.dcX + dcR * c.dcY;
-                c.dcX = w; c.dcY = y;
-                x[i] = (float) (in + y * wet);
+                const double y = (std::tanh (d * (in + b)) - tb) * norm;
+                const double w = c.lp.processLow (y - in);
+                const double o = w - c.dcX + dcR * c.dcY;
+                c.dcX = w; c.dcY = o;
+                x[i] = (float) (in + o * wet);
             }
         }
     }
@@ -183,9 +180,9 @@ public:
 private:
     struct Chan
     {
-        LR4Split low, high;
+        LR4Split lp;
         double dcX = 0.0, dcY = 0.0;
-        void reset() noexcept { low.reset(); high.reset(); dcX = dcY = 0.0; }
+        void reset() noexcept { lp.reset(); dcX = dcY = 0.0; }
     };
     std::array<Chan, 2> ch;
     double dcR = 0.999;
@@ -200,10 +197,10 @@ public:
     void prepare (double fs)
     {
         sr = fs;
-        for (auto& x : xo)  x.prepare (fs, 200.0, 2500.0);
-        for (auto& x : xsc) x.prepare (fs, 200.0, 2500.0);
-        const double att[3] = { 15.0, 8.0, 3.0 };
-        const double rel[3] = { 160.0, 110.0, 70.0 };
+        for (auto& x : xo)  x.prepare (fs, 120.0, 3500.0);
+        for (auto& x : xsc) x.prepare (fs, 120.0, 3500.0);
+        const double att[3] = { 15.0, 15.0, 15.0 };
+        const double rel[3] = { 100.0, 100.0, 100.0 };
         for (int b = 0; b < 3; ++b)
         {
             attC[b] = 1.0 - std::exp (-1.0 / (att[b] * 0.001 * fs));
@@ -229,7 +226,7 @@ public:
     void process (float* L, float* R, const float* scL, const float* scR,
                   int n, bool link, bool enabled, float a)
     {
-        const double ratio = 1.0 + 1.25 * (double) a;     // 1 .. 3.5
+        const double ratio = 1.0 + (double) a;            // Amount 100% = 2:1, 200% = 3:1
         const double slope = 1.0 - 1.0 / ratio;
         const bool active = enabled && slope > 1.0e-4;
         const bool ext = (scL != nullptr);
