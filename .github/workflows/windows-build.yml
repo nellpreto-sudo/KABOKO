@@ -1,0 +1,40 @@
+name: Windows VST3 build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-vst3:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target KABOKO_VST3 --parallel
+
+      - name: Verify VST3 bundle
+        shell: pwsh
+        run: |
+          $plugin = "build/KABOKO_artefacts/Release/VST3/KABOKO.vst3"
+          if (!(Test-Path $plugin)) {
+            Write-Error "VST3 bundle not found at $plugin"
+            Get-ChildItem -Path build -Recurse -Directory | Select-Object -ExpandProperty FullName
+            exit 1
+          }
+          Get-ChildItem $plugin -Recurse | Select-Object FullName, Length
+
+      - name: Upload VST3 bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: KABOKO-Windows-x64-VST3
+          path: build/KABOKO_artefacts/Release/VST3/KABOKO.vst3/
+          if-no-files-found: error
+          retention-days: 30
